@@ -55,6 +55,10 @@ data_folder = Path("../data/")
 scratch_folder = Path("../scratch/")
 results_folder = Path("../results/")
 
+INTER_SAMPLE_SHIFT_DESCRIPTION = (
+    "Sampling time offset of the channel within a sample period (ADC multiplexing), as a fraction of a sample."
+)
+
 PARAMS_FILE = Path("../params.json")
 
 
@@ -82,7 +86,7 @@ def run() -> None:
     # Use CO_CPUS/N_JOBS_EXT env variable if available
     N_JOBS_EXT = os.getenv("CO_CPUS") or os.getenv("N_JOBS_EXT")
     N_JOBS = int(N_JOBS_EXT) if N_JOBS_EXT is not None else -1
-    job_kwargs = dict(n_jobs=N_JOBS, progress_bar=False, mp_context="spawn")
+    job_kwargs = {**full_params.get("global_job_kwargs", {}), "n_jobs": N_JOBS}
     si.set_global_job_kwargs(**job_kwargs)
 
     # setup logging before any other logging call
@@ -267,6 +271,16 @@ def run() -> None:
                             session_id=session_id,
                         )
 
+                if read_io is None:
+                    if nwbfile.experiment_description is None:
+                        nwbfile.experiment_description = (
+                            "Extracellular electrophysiology recording processed with the AIND ephys pipeline."
+                        )
+                    if nwbfile.keywords is None:
+                        nwbfile.keywords = ["extracellular electrophysiology", "spike sorting"]
+                    if nwbfile.subject is not None and nwbfile.subject.description is None:
+                        nwbfile.subject.description = f"Experimental subject {nwbfile.subject.subject_id}"
+
                 # add suffix for stub test
                 if STUB_TEST:
                     nwb_file_name = f"{nwb_file_name}_stub"
@@ -289,11 +303,9 @@ def run() -> None:
                     # load JSON and recordings
                     # we need lists because multiple groups are saved to different JSON files
                     recording_job_dicts = []
-                    group_names = []
                     for job_dict in job_dicts_session:
                         if recording_name in job_dict["recording_name"]:
                             logging.info(f"Found {recording_name} in job dict: {job_dict['recording_name']}")
-                            group_names.append(recording_names)
                             recording_job_dicts.append(job_dict)
 
                     recording_lfp = None
@@ -464,6 +476,7 @@ def run() -> None:
                     electrode_metadata = dict(
                         Ecephys=dict(
                             Device=[dict(name=probe_device_name)],
+                            Electrodes=[dict(name="inter_sample_shift", description=INTER_SAMPLE_SHIFT_DESCRIPTION)],
                         )
                     )
                     # Add channel properties (group_name property to associate electrodes with group)
